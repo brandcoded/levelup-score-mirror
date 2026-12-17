@@ -1,0 +1,38 @@
+name: Mirror Level Up scores
+
+# Copies the score server's board to scores.json, which GitHub Pages serves to the VRChat world.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mirror
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the board
+        run: |
+          curl -fsS --max-time 30 https://levelup-scores.brandcodedllc.workers.dev/v1/snapshot.json -o new.json
+          python3 -c 'import json; b = json.load(open("new.json")); assert b["version"] == 1 and len(b["games"]) >= 4'
+          mv new.json scores.json
+      - name: Commit if it changed
+        env:
+          EMAIL: ${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com
+          NAME: ${{ github.repository_owner }}
+        run: |
+          git config user.name "$NAME"
+          git config user.email "$EMAIL"
+          # GitHub switches scheduled workflows off after 60 days without repository activity,
+          # so write a note if nothing has been committed for 45 days.
+          if [ $(( $(date +%s) - $(git log -1 --format=%ct) )) -gt 3888000 ]; then date -u > keepalive.txt; fi
+          git add -A
+          git diff --cached --quiet && exit 0
+          git commit -m "Update scores"
+          git push
